@@ -4,23 +4,26 @@ package runtime
 // Capabilities describes what an agent run may do through the runtime HTTP
 // action surface. These permissions are serialized into the run JWT.
 type Capabilities struct {
-	CanPostComments     bool     `json:"post_comment"`
-	CanUpdateTaskStatus bool     `json:"update_task_status"`
-	CanCreateTasks      bool     `json:"create_task"`
-	CanCreateSubtasks   bool     `json:"create_subtask"`
-	CanCreateAgents     bool     `json:"create_agent"`
-	CanListProjects     bool     `json:"list_projects"`
-	CanCreateProjects   bool     `json:"create_project"`
-	CanRequestApproval  bool     `json:"request_approval"`
-	CanReadMemory       bool     `json:"read_memory"`
-	CanWriteMemory      bool     `json:"write_memory"`
-	CanListSkills       bool     `json:"list_skills"`
-	CanSpawnAgentRun    bool     `json:"spawn_agent_run"`
-	CanModifyAgents     bool     `json:"modify_agents"`
-	CanDeleteSkills     bool     `json:"delete_skills"`
-	CanListTasks        bool     `json:"list_tasks"`
-	CanHandoffTasks     bool     `json:"handoff_task"`
-	AllowedTaskIDs      []string `json:"allowed_task_ids"`
+	CanPostComments bool `json:"post_comment"`
+	// StatusDeniedBySetting distinguishes an explicit denial from a narrower signed run scope.
+	StatusDeniedBySetting bool     `json:"task_status_denied_by_setting,omitempty"`
+	CanUpdateTasks        bool     `json:"update_task,omitempty"`
+	CanUpdateTaskStatus   bool     `json:"update_task_status"`
+	CanCreateTasks        bool     `json:"create_task"`
+	CanCreateSubtasks     bool     `json:"create_subtask"`
+	CanCreateAgents       bool     `json:"create_agent"`
+	CanListProjects       bool     `json:"list_projects"`
+	CanCreateProjects     bool     `json:"create_project"`
+	CanRequestApproval    bool     `json:"request_approval"`
+	CanReadMemory         bool     `json:"read_memory"`
+	CanWriteMemory        bool     `json:"write_memory"`
+	CanListSkills         bool     `json:"list_skills"`
+	CanSpawnAgentRun      bool     `json:"spawn_agent_run"`
+	CanModifyAgents       bool     `json:"modify_agents"`
+	CanDeleteSkills       bool     `json:"delete_skills"`
+	CanListTasks          bool     `json:"list_tasks"`
+	CanHandoffTasks       bool     `json:"handoff_task"`
+	AllowedTaskIDs        []string `json:"allowed_task_ids"`
 	// TaskScopeSource marks which source produced AllowedTaskIDs — "payload"
 	// or "runner_set" (both final), or "unavailable" (provisional). Empty for
 	// a snapshot persisted before this marker existed. See

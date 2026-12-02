@@ -32,7 +32,11 @@ export function AgentPermissionsTab({ agent }: AgentPermissionsTabProps) {
   const [dirty, setDirty] = useState(false);
 
   const updatePerm = useCallback((key: string, value: unknown) => {
-    setPerms((prev) => ({ ...prev, [key]: value }));
+    setPerms((prev) => {
+      const next = { ...prev, [key]: value };
+      if (value === undefined) delete next[key];
+      return next;
+    });
     setDirty(true);
   }, []);
 
@@ -112,6 +116,28 @@ function PermissionRow({
   onChange: (v: unknown) => void;
 }) {
   const { t } = useTranslation();
+  if (type === "task_update") {
+    return (
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label htmlFor={permKey}>{label}</Label>
+          <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
+        </div>
+        <select
+          id={permKey}
+          className="rounded border bg-background p-1 text-sm"
+          value={value === undefined ? "inherit" : String(value)}
+          onChange={({ target }) =>
+            onChange(target.value === "inherit" ? undefined : target.value === "true")
+          }
+        >
+          <option value="inherit">{t("office:taskUpdateInherit")}</option>
+          <option value="true">{t("office:taskUpdateAllow")}</option>
+          <option value="false">{t("office:taskUpdateDeny")}</option>
+        </select>
+      </div>
+    );
+  }
   if (type === "int") {
     return (
       <div className="flex items-center justify-between gap-4">

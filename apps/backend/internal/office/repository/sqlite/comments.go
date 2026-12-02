@@ -12,6 +12,19 @@ import (
 
 // CreateTaskComment creates a new task comment.
 func (r *Repository) CreateTaskComment(ctx context.Context, comment *models.TaskComment) error {
+	_, err := r.insertTaskComment(ctx, comment, false)
+	return err
+}
+
+// CreateTaskCommentOnce deduplicates a caller-supplied run operation identity.
+func (r *Repository) CreateTaskCommentOnce(ctx context.Context, comment *models.TaskComment) (bool, error) {
+	if comment.ID == "" {
+		return false, fmt.Errorf("comment identity is required")
+	}
+	return r.insertTaskComment(ctx, comment, true)
+}
+
+func (r *Repository) insertTaskComment(ctx context.Context, comment *models.TaskComment, once bool) (bool, error) {
 	if comment.ID == "" {
 		comment.ID = uuid.New().String()
 	}
@@ -21,14 +34,21 @@ func (r *Repository) CreateTaskComment(ctx context.Context, comment *models.Task
 		comment.CreatedAt = comment.CreatedAt.UTC()
 	}
 
-	_, err := r.db.ExecContext(ctx, r.db.Rebind(`
+	q := `
 		INSERT INTO task_comments (
 			id, task_id, author_type, author_id, body,
 			source, reply_channel_id, created_at
 		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`), comment.ID, comment.TaskID, comment.AuthorType, comment.AuthorID,
-		comment.Body, comment.Source, comment.ReplyChannelID, comment.CreatedAt)
-	return err
+	`
+	if once {
+		q += " ON CONFLICT(id) DO NOTHING"
+	}
+	result, err := r.db.ExecContext(ctx, r.db.Rebind(q), comment.ID, comment.TaskID, comment.AuthorType, comment.AuthorID, comment.Body, comment.Source, comment.ReplyChannelID, comment.CreatedAt)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
 // GetTaskComment returns a single comment by ID.

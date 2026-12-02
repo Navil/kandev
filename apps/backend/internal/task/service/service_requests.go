@@ -214,16 +214,17 @@ type CreateTaskRequest struct {
 
 // UpdateTaskRequest contains the data for updating a task
 type UpdateTaskRequest struct {
-	ExecutionGrade *string                `json:"execution_grade,omitempty"`
-	Title          *string                `json:"title,omitempty"`
-	Description    *string                `json:"description,omitempty"`
-	FlagNote       *string                `json:"flag_note,omitempty"`
-	Priority       *string                `json:"priority,omitempty"`
-	State          *v1.TaskState          `json:"state,omitempty"`
-	WorkflowStepID *string                `json:"workflow_step_id,omitempty"`
-	Repositories   []TaskRepositoryInput  `json:"repositories,omitempty"`
-	Position       *int                   `json:"position,omitempty"`
-	Metadata       map[string]interface{} `json:"metadata,omitempty"`
+	OfficeEditScope *models.OfficeTaskEditScope `json:"-"`
+	ExecutionGrade  *string                     `json:"execution_grade,omitempty"`
+	Title           *string                     `json:"title,omitempty"`
+	Description     *string                     `json:"description,omitempty"`
+	FlagNote        *string                     `json:"flag_note,omitempty"`
+	Priority        *string                     `json:"priority,omitempty"`
+	State           *v1.TaskState               `json:"state,omitempty"`
+	WorkflowStepID  *string                     `json:"workflow_step_id,omitempty"`
+	Repositories    []TaskRepositoryInput       `json:"repositories,omitempty"`
+	Position        *int                        `json:"position,omitempty"`
+	Metadata        map[string]interface{}      `json:"metadata,omitempty"`
 	// ParentID nests the task under another task ("subtask"). A nil pointer
 	// leaves the relationship untouched; a pointer to "" clears it (un-nests
 	// back to a root task); a non-empty value nests it under that parent.

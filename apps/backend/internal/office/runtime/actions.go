@@ -302,6 +302,7 @@ type SkillManager interface {
 type ActionDependencies struct {
 	Comments      CommentWriter
 	Tasks         TaskCreator
+	TaskEditor    TaskEditor
 	TaskStatus    TaskStatusUpdater
 	Agents        AgentCreator
 	Projects      ProjectManager
@@ -486,6 +487,7 @@ func (a *Actions) PostComment(ctx context.Context, runCtx RunContext, taskID, bo
 
 // TaskStatusUpdate carries a status mutation plus the originating run identity.
 type TaskStatusUpdate struct {
+	RequestID    string
 	TaskID       string
 	NewStatus    string
 	Comment      string
@@ -502,6 +504,11 @@ func (a *Actions) UpdateTaskStatus(
 	status string,
 	comment string,
 ) error {
+	return a.updateTaskStatus(ctx, runCtx, TaskStatusUpdate{TaskID: taskID, NewStatus: status, Comment: comment})
+}
+
+func (a *Actions) updateTaskStatus(ctx context.Context, runCtx RunContext, update TaskStatusUpdate) error {
+	taskID := update.TaskID
 	if !runCtx.Capabilities.Allows(CapabilityUpdateTaskStatus) {
 		return ErrCapabilityDenied
 	}
@@ -514,14 +521,10 @@ func (a *Actions) UpdateTaskStatus(
 	if a.deps.TaskStatus == nil {
 		return fmt.Errorf("%w: task status", ErrRuntimeDependencyMissing)
 	}
-	return a.deps.TaskStatus.UpdateTaskStatusAsAgent(ctx, TaskStatusUpdate{
-		TaskID:       taskID,
-		NewStatus:    status,
-		Comment:      comment,
-		ActorAgentID: runCtx.AgentID,
-		RunID:        runCtx.RunID,
-		SessionID:    runCtx.SessionID,
-	})
+	update.ActorAgentID = runCtx.AgentID
+	update.RunID = runCtx.RunID
+	update.SessionID = runCtx.SessionID
+	return a.deps.TaskStatus.UpdateTaskStatusAsAgent(ctx, update)
 }
 
 // CreateSubtaskInput contains the fields an agent may supply for a new subtask.
@@ -606,6 +609,13 @@ func (a *Actions) CreateAgent(
 		ExecutorPreference:    input.ExecutorPreference,
 		BudgetMonthlyCents:    input.BudgetMonthlyCents,
 		MaxConcurrentSessions: input.MaxConcurrentSessions,
+	}
+	newCaps := FromAgent(agent)
+	if newCaps.CanUpdateTasks && !runCtx.Capabilities.CanUpdateTasks {
+		return nil, ErrCapabilityDenied
+	}
+	if caller != nil && !FromAgent(caller).CanUpdateTaskStatus && newCaps.CanUpdateTaskStatus {
+		return nil, ErrCapabilityDenied
 	}
 	if err := a.deps.Agents.CreateAgentInstanceWithCaller(ctx, agent, caller, input.Reason); err != nil {
 		return nil, err
@@ -769,11 +779,15 @@ func (a *Actions) ModifyAgent(
 	if agent.WorkspaceID != runCtx.WorkspaceID {
 		return nil, ErrWorkspaceOutOfScope
 	}
-	applyAgentPatch(agent, input)
-	if err := a.deps.AgentModifier.UpdateAgentInstance(ctx, agent); err != nil {
+	updated := *agent
+	applyAgentPatch(&updated, input)
+	if err := checkTaskUpdateGrant(runCtx.Capabilities, FromAgent(agent), FromAgent(&updated)); err != nil {
 		return nil, err
 	}
-	return agent, nil
+	if err := a.deps.AgentModifier.UpdateAgentInstance(ctx, &updated); err != nil {
+		return nil, err
+	}
+	return &updated, nil
 }
 
 // DeleteSkill removes a skill from the current workspace.

@@ -187,6 +187,7 @@ func allPermissionMeta() []PermissionMeta {
 			Description: "Allow this agent to create and update its own skills",
 			Type:        "bool",
 		},
+		{Key: shared.PermCanUpdateTasks, Label: "Update tasks", Description: "Edit task properties within this agent's task scope.", Type: "task_update"},
 		{
 			Key:         shared.PermCanHandoffTasks,
 			Label:       "Hand off tasks",

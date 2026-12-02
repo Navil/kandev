@@ -7,6 +7,7 @@ import (
 
 // Permission key constants used across features.
 const (
+	PermCanUpdateTasks     = "can_update_tasks"
 	PermCanCreateTasks     = "can_create_tasks"
 	PermCanAssignTasks     = "can_assign_tasks"
 	PermCanCreateAgents    = "can_create_agents"
@@ -31,6 +32,7 @@ func AllPermissionKeys() []string {
 		PermCanCreateProjects,
 		PermCanApprove,
 		PermCanManageOwnSkills,
+		PermCanUpdateTasks,
 		PermCanHandoffTasks,
 		PermMaxSubtaskDepth,
 	}

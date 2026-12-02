@@ -75,6 +75,8 @@ type Repository interface {
 	ListBlockersForTasks(ctx context.Context, taskIDs []string) (map[string][]string, error)
 	ListTaskComments(ctx context.Context, taskID string) ([]*models.TaskComment, error)
 	CreateTaskComment(ctx context.Context, comment *models.TaskComment) error
+	CreateTaskCommentOnce(ctx context.Context, comment *models.TaskComment) (bool, error)
+	GetTaskComment(ctx context.Context, id string) (*models.TaskComment, error)
 	GetRunsByCommentIDs(ctx context.Context, commentIDs []string) (map[string]sqlite.CommentRunStatus, error)
 	GetTaskExecutionFields(ctx context.Context, taskID string) (*sqlite.TaskExecutionFields, error)
 	// UpdateTaskAssignee returns the task's assignment_generation after the

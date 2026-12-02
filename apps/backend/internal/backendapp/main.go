@@ -2050,6 +2050,7 @@ func wireOfficeSvcsDependencies(
 	services.OfficeSvcs.Dashboard.SetTaskCanceller(services.Office)
 	// Route the Office "No parent" mutation through the canonical task detach
 	// operation so inherited workspace sharing remains valid.
+	services.OfficeSvcs.TaskWriter = services.Task
 	services.OfficeSvcs.Dashboard.SetTaskDetacher(services.Task)
 	// A user's Done request on a task before its final workflow step moves the
 	// task to that step through the human move path.

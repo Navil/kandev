@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -97,18 +98,37 @@ func taskGet(args []string) int {
 	return handleResponse(body, status, err)
 }
 
-// taskUpdate changes task status through the authenticated Office runtime API.
+// taskUpdate routes legacy status updates and property edits through their signed endpoints.
 func taskUpdate(args []string) int {
 	fs := flag.NewFlagSet("task update", flag.ContinueOnError)
 	id := fs.String("id", "", "Task ID (defaults to $KANDEV_TASK_ID)")
 	status := fs.String("status", "", "New status")
-	comment := fs.String("comment", "", "Comment to add")
+	comment := fs.String("comment", "", "Comment accompanying status, reopen or resume")
+	requestID := fs.String("request-id", "", "Identity for a distinct repeat of the same follow-up comment in this run")
+	registerTaskEditFlags(fs)
 	if err := fs.Parse(args); err != nil {
 		cliError("parse flags: %v", err)
 		return 1
 	}
 
-	if strings.TrimSpace(*status) == "" {
+	if fs.NArg() != 0 {
+		cliError("unexpected positional arguments")
+		return 1
+	}
+	edit, err := parseTaskEditFlags(fs, *comment)
+	if err != nil {
+		cliError("%v", err)
+		return 1
+	}
+	if *requestID != "" && *comment == "" {
+		cliError("--request-id requires --comment")
+		return 1
+	}
+	if edit != nil && *status != "" {
+		cliError("update status separately from task properties")
+		return 1
+	}
+	if edit == nil && strings.TrimSpace(*status) == "" {
 		if strings.TrimSpace(*comment) != "" {
 			cliError("--status is required; use `kandev tasks message` for comment-only updates")
 		} else {
@@ -129,7 +149,17 @@ func taskUpdate(args []string) int {
 		return 1
 	}
 
+	if edit != nil {
+		if *requestID != "" {
+			edit["request_id"] = *requestID
+		}
+		body, code, err := client.do(http.MethodPatch, "/api/v1/office/runtime/tasks/"+url.PathEscape(taskID), edit)
+		return handleResponse(body, code, err)
+	}
 	payload := map[string]string{"status": *status}
+	if *requestID != "" {
+		payload["request_id"] = *requestID
+	}
 	if *comment != "" {
 		payload["comment"] = *comment
 	}
@@ -137,6 +167,58 @@ func taskUpdate(args []string) int {
 	body, statusCode, err := client.do(http.MethodPost,
 		fmt.Sprintf("/api/v1/office/runtime/tasks/%s/status", taskID), payload)
 	return handleResponse(body, statusCode, err)
+}
+
+var taskEditFlagHelp = map[string]string{
+	"title": "New task title", "description": "New task description (empty clears)", "priority": "critical, high, medium or low",
+	"parent": "Parent task ID (empty detaches)", "project": "Project ID (empty clears)", "agent-assignee": "Agent ID (empty clears)", "user-assignee": "User ID (empty clears)",
+	"add-label": "Label name", "remove-label": "Label name", "add-blocker": "Blocker task ID", "remove-blocker": "Blocker task ID",
+	"add-reviewer": "Reviewer agent ID", "remove-reviewer": "Reviewer agent ID", "add-approver": "Approver agent ID", "remove-approver": "Approver agent ID",
+}
+
+func registerTaskEditFlags(fs *flag.FlagSet) {
+	for name, help := range taskEditFlagHelp {
+		fs.String(name, "", help)
+	}
+	fs.Bool("reopen", false, "Reopen the task")
+	fs.Bool("resume", false, "Resume with --comment")
+}
+
+func parseTaskEditFlags(fs *flag.FlagSet, comment string) (map[string]string, error) {
+	fields := make(map[string]string)
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "resume", "reopen":
+			if f.Value.String() == "true" {
+				fields[f.Name] = ""
+			}
+		default:
+			if _, ok := taskEditFlagHelp[f.Name]; ok {
+				fields[f.Name] = f.Value.String()
+			}
+		}
+	})
+	if len(fields) == 0 {
+		return nil, nil
+	}
+	edit := map[string]string{}
+	if title, ok := fields["title"]; ok && len(fields) == 2 {
+		if _, parent := fields["parent"]; parent {
+			edit["title"] = title
+			delete(fields, "title")
+		}
+	}
+	if len(fields) != 1 {
+		return nil, fmt.Errorf("choose one task property or a title and parent together")
+	}
+	for field, value := range fields {
+		edit["property"] = field
+		edit["value"] = value
+	}
+	if comment != "" {
+		edit["comment"] = comment
+	}
+	return edit, nil
 }
 
 // taskCreate creates a new task through the authenticated Office runtime API.

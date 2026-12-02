@@ -54,6 +54,8 @@ Use a small skill for a concrete procedure, such as checking accessibility or wr
 
 Open **Permissions** and review the values inherited from the agent's role. Controls marked **Role default** show the default for that role; save explicit changes with **Save Permissions**.
 
+**Update tasks** controls the signed `kandev task update` command. **Inherit (status only)** preserves routine status reporting. **Allow updates** enables edits within the run’s task scope, including content, priority, assignees, hierarchy, labels, dependencies and review participants. Assignment and approval permissions still apply. **Deny updates** also disables status updates. Changes apply to the next request from a running agent.
+
 Office permissions govern coordination actions, such as creating subtasks, creating or modifying agents, changing task status, spawning runs, and working with skills or memory. Provider permission settings and executor access remain separate: Office permissions do not sandbox a local shell or remove filesystem access granted to the provider process.
 
 Open **Preferences** in the Office sidebar to set workspace approval requirements for new agents, task completion, and skill changes. Those approvals appear in **Inbox** when an action requires a human decision. Review [Office operations](office-operations.md) before broadening an unattended team's permissions.

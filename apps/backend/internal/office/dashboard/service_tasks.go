@@ -2,9 +2,11 @@ package dashboard
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/google/uuid"
 	"strconv"
 	"time"
 
@@ -110,11 +112,17 @@ func (s *DashboardService) UpdateTaskProjectID(ctx context.Context, taskID, proj
 	if err := s.repo.UpdateTaskProjectID(ctx, taskID, projectID); err != nil {
 		return err
 	}
+	s.ProjectMembershipUpdated(ctx, taskID, taskWS, projectID, needsChangeCheck && (prevErr != nil || prevProjectID != projectID))
+	return nil
+}
+
+// ProjectMembershipUpdated reevaluates budgets and refreshes the board after a committed project edit.
+func (s *DashboardService) ProjectMembershipUpdated(ctx context.Context, taskID, taskWS, projectID string, changed bool) {
 	// Best-effort: the write above has already committed, so an evaluation
 	// error here is logged, not returned. Mirrors event_subscribers.go's
 	// post-cost-event budget check. Evaluate before publishing the task event
 	// so a client's refetch can observe any activity row created by the check.
-	if needsChangeCheck && (prevErr != nil || prevProjectID != projectID) {
+	if changed && projectID != "" && s.projectBudget != nil {
 		if err := s.projectBudget.EvaluateProjectBudget(ctx, taskWS, projectID); err != nil {
 			s.logger.Warn("project budget evaluation failed on reassignment",
 				zap.String("task_id", taskID),
@@ -124,7 +132,6 @@ func (s *DashboardService) UpdateTaskProjectID(ctx context.Context, taskID, proj
 	}
 	s.publishTaskUpdated(ctx, taskID, []string{"project_id"})
 	s.publishCanonicalTaskUpdated(ctx, taskID)
-	return nil
 }
 
 // UpdateTaskParentID sets the parent_id field. Empty string clears the
@@ -161,6 +168,11 @@ func (s *DashboardService) UpdateTaskParentID(ctx context.Context, taskID, paren
 	}
 	s.publishTaskUpdated(ctx, taskID, []string{"parent_id", "metadata"})
 	return nil
+}
+
+// PublishTaskEdit refreshes Office clients after a shared task or label writer commits.
+func (s *DashboardService) PublishTaskEdit(ctx context.Context, id string, fields ...string) {
+	s.publishTaskUpdated(ctx, id, fields)
 }
 
 // fieldBlockers is the canonical "fields" entry on OfficeTaskUpdated for a
@@ -583,6 +595,8 @@ func (s *DashboardService) ListAllTaskParticipants(ctx context.Context, taskID s
 
 // TaskStatusUpdateRequest carries the fields for a status-based task update.
 type TaskStatusUpdateRequest struct {
+	RequestID    string
+	RunID        string
 	TaskID       string
 	NewStatus    string
 	Comment      string
@@ -632,6 +646,7 @@ func (s *DashboardService) UpdateTaskStatus(ctx context.Context, req TaskStatusU
 		return errors.New("task state change publisher is not configured")
 	}
 
+	commentKey := req.runCommentID()
 	expectedStepID := ""
 	gateErr := s.applyApprovalGate(ctx, req.TaskID, &dbState, &req.NewStatus, &expectedStepID)
 	var pendingErr *ApprovalsPendingError
@@ -639,6 +654,15 @@ func (s *DashboardService) UpdateTaskStatus(ctx context.Context, req TaskStatusU
 		return gateErr
 	}
 
+	if commentKey != "" {
+		_, err := s.repo.GetTaskComment(ctx, commentKey)
+		if err == nil {
+			return gateErr
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	change, err := s.persistTaskStatus(ctx, req, dbState, expectedStepID)
 	if err != nil {
 		return err
@@ -646,7 +670,18 @@ func (s *DashboardService) UpdateTaskStatus(ctx context.Context, req TaskStatusU
 
 	postCommitCtx, cancelPostCommit := detachedPostCommitContext(ctx)
 	defer cancelPostCommit()
-	commentID := s.maybeCreateStatusComment(postCommitCtx, req)
+	var commentID string
+	replay := false
+	if commentKey != "" {
+		added, err := s.repo.CreateTaskCommentOnce(postCommitCtx, &models.TaskComment{ID: commentKey, TaskID: req.TaskID, AuthorType: "agent", AuthorID: req.ActorAgentID, Body: req.Comment, Source: "agent"})
+		if err != nil {
+			return err
+		}
+		commentID = commentKey
+		replay = !added
+	} else {
+		commentID = s.maybeCreateStatusComment(postCommitCtx, req)
+	}
 	if change.Changed {
 		s.logTaskStatusChangeActivity(postCommitCtx, req)
 		s.taskStateChangeEvents.PublishCommittedTaskStateChange(postCommitCtx, change, true)
@@ -654,10 +689,20 @@ func (s *DashboardService) UpdateTaskStatus(ctx context.Context, req TaskStatusU
 	s.publishTaskStatusChanged(postCommitCtx, req)
 	s.publishCanonicalTaskUpdated(postCommitCtx, req.TaskID)
 	preStatus := string(change.OldState)
-	s.runReactivityForStatus(postCommitCtx, req, commentID, preStatus)
+	if !replay {
+		s.runReactivityForStatus(postCommitCtx, req, commentID, preStatus)
+	}
 	s.maybeSupersedeOnRework(postCommitCtx, req.TaskID, preStatus, dbState)
 
 	return gateErr
+}
+
+func (req TaskStatusUpdateRequest) runCommentID() string {
+	if req.RunID == "" || req.Comment == "" {
+		return ""
+	}
+	data, _ := json.Marshal([]any{req.RunID, req.RequestID, req.ActorAgentID, req.TaskID, req.NewStatus, req.ReopenIntent, req.ResumeIntent, req.Comment})
+	return uuid.NewSHA1(uuid.NameSpaceOID, data).String()
 }
 
 // UpdateTaskStatusAsAgent adapts the dashboard status mutation to the Office
@@ -667,6 +712,8 @@ func (s *DashboardService) UpdateTaskStatusAsAgent(
 	update officeruntime.TaskStatusUpdate,
 ) error {
 	return s.UpdateTaskStatus(ctx, TaskStatusUpdateRequest{
+		RunID:        update.RunID,
+		RequestID:    update.RequestID,
 		TaskID:       update.TaskID,
 		NewStatus:    update.NewStatus,
 		Comment:      update.Comment,
