@@ -1058,7 +1058,7 @@ func (m *Manager) lockRecoverySlots(ctx context.Context, req *RecoveryAdmissionR
 		}
 		if !sameRecoverySlotIndices(indices, resolved) || !recoverySlotIdentitiesMatch(selection, req) {
 			unlock()
-			return nil, recoveryAdmissionError(*req, "selected worktree inventory changed while waiting for inspection")
+			return nil, recoveryAdmissionError(*req, RecoverySelectionChangedReason)
 		}
 	}
 	return locks, nil
@@ -1090,7 +1090,7 @@ func (m *Manager) revalidateRecoverySelectionSnapshot(ctx context.Context, req *
 		return recoveryAdmissionError(*req, "selected worktree inventory cannot be revalidated")
 	}
 	if !snapshot.Equal(current) {
-		return recoveryAdmissionError(*req, "selected worktree inventory changed while waiting for inspection")
+		return recoveryAdmissionError(*req, RecoverySelectionChangedReason)
 	}
 	return nil
 }

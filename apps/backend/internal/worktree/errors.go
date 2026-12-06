@@ -19,6 +19,18 @@ type WorktreeRecoveryError struct {
 	Reason           string
 }
 
+// RecoverySelectionChangedReason identifies a stale selection snapshot rather
+// than damage to a checkout on disk.
+const RecoverySelectionChangedReason = "selected worktree inventory changed while waiting for inspection"
+
+// IsRecoverySelectionChanged reports an admission refusal caused by a stale
+// selection. The caller must take a fresh snapshot before trying again.
+func IsRecoverySelectionChanged(err error) bool {
+	var recovery *WorktreeRecoveryError
+	return errors.As(err, &recovery) &&
+		recovery.State == "admission" && recovery.Reason == RecoverySelectionChangedReason
+}
+
 // ManagedCloneRelocationRequiredError identifies a verified dirty worktree
 // that can move only after the user confirms the staged-content limitation.
 type ManagedCloneRelocationRequiredError struct {

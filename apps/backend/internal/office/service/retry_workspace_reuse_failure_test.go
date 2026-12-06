@@ -8,7 +8,47 @@ import (
 
 	"github.com/kandev/kandev/internal/office/service"
 	taskmodels "github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/worktree"
 )
+
+func TestHandleRunFailure_StaleCheckoutSelectionGetsOneRetry(t *testing.T) {
+	svc, _ := newTestServiceWithBus(t)
+	ctx := context.Background()
+	const agentID, taskID = "agent-stale-selection", "task-stale-selection"
+	createTestAgent(t, svc, "ws-1", agentID)
+	insertSyntheticTask(t, svc, taskID, "ws-1", agentID)
+	run := queueAndReadRun(t, svc, agentID, taskID)
+	refusal := fmt.Errorf("select checkout: %w", &worktree.WorktreeRecoveryError{
+		TaskID: taskID,
+		State:  "admission",
+		Reason: worktree.RecoverySelectionChangedReason,
+	})
+	if err := svc.HandleRunFailure(ctx, run, refusal); err != nil {
+		t.Fatal(err)
+	}
+	retry, err := svc.GetRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retry.Status != service.RunStatusQueued || retry.RetryCount != 1 || retry.ScheduledRetryAt == nil {
+		t.Fatalf("first refusal: status=%q retry=%d retryAt=%v", retry.Status, retry.RetryCount, retry.ScheduledRetryAt)
+	}
+	svc.ExecSQL(t, `UPDATE runs SET scheduled_retry_at = datetime('now', '-1 second') WHERE id = ?`, run.ID)
+	retry, err = svc.ClaimNextRun(ctx)
+	if err != nil || retry == nil || retry.ID != run.ID {
+		t.Fatalf("claim same run for fresh inspection: run=%v error=%v", retry, err)
+	}
+	if err := svc.HandleRunFailure(ctx, retry, refusal); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := svc.GetRun(ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failed.Status != service.RunStatusFailed || failed.RetryCount != 1 || failed.SessionID != "" {
+		t.Fatalf("repeated refusal: status=%q retry=%d session=%q", failed.Status, failed.RetryCount, failed.SessionID)
+	}
+}
 
 // A launch refused because the inherited workspace cannot be safely reused
 // is a deterministic ownership verdict, not a transient fault: retrying it on

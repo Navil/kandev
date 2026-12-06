@@ -14,6 +14,7 @@ import (
 	"github.com/kandev/kandev/internal/agent/runtime/routingerr"
 	"github.com/kandev/kandev/internal/office/models"
 	taskmodels "github.com/kandev/kandev/internal/task/models"
+	"github.com/kandev/kandev/internal/worktree"
 )
 
 // MaxRetryCount is the maximum number of retry attempts before marking failed.
@@ -45,6 +46,16 @@ func (s *Service) HandleRunFailure(
 	if routingerr.IsBuiltCommandValidationError(runErr) ||
 		errors.Is(runErr, taskmodels.ErrWorkspaceReusePermanent) {
 		return s.escalateFailure(ctx, run, runErr)
+	}
+	if run.SessionID == "" && worktree.IsRecoverySelectionChanged(runErr) {
+		if run.RetryCount > 0 {
+			return s.escalateFailure(ctx, run, runErr)
+		}
+		if err := s.scheduleRetry(ctx, run); err != nil {
+			return err
+		}
+		s.clearAgentWorking(ctx, run.AgentProfileID, run.ID)
+		return nil
 	}
 	if pendingInheritance && run.RetryCount == 0 {
 		s.recordInheritancePending(ctx, run, runErr)
