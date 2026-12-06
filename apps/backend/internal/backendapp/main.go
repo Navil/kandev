@@ -2027,6 +2027,7 @@ func newRunProcessorService(
 	if apiPort == 0 {
 		apiPort = ports.Backend
 	}
+	binds, _ := cfg.Server.ResolvedBinds() // Listener startup validates the configuration.
 	svc := officeservice.NewService(officeservice.ServiceOptions{
 		Repo:               repos.Office,
 		Logger:             log,
@@ -2036,7 +2037,7 @@ func newRunProcessorService(
 		TaskWorkspace:      services.Task,
 		TaskCreator:        &taskCreatorAdapter{taskSvc: services.Task},
 		TaskPRs:            &taskPRListerAdapter{gh: services.GitHub},
-		APIBaseURL:         fmt.Sprintf("http://localhost:%d/api/v1", apiPort),
+		APIBaseURL:         officeAPIBaseURL(binds, apiPort),
 		TaskStarter:        newOfficeTaskStarter(orchestratorSvc),
 		TaskCanceller:      orchestratorSvc,
 		AgentctlBinaryPath: agentctlBinaryPath,
